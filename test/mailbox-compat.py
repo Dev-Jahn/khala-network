@@ -4,8 +4,6 @@ import concurrent.futures
 import json
 import os
 from pathlib import Path
-import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,20 +114,17 @@ class MailboxCompatibility(unittest.TestCase):
         self.run_cli("reconcile")
         self.assertTrue((self.home / "outbox/acked" / first).exists())
         self.run_cli("inbox", "ack-read", first, session="reader")
-        # Move the CLI's clock forward without sleeping or changing host time.
-        future = int(time.time()) + 31 * 86400
-        real_date = shutil.which("date")
-        self.assertIsNotNone(real_date)
-        # DESIGN requires executable test helpers under HOME: /tmp may be noexec.
-        clock_tmp = tempfile.TemporaryDirectory(prefix="khala-test-clock-", dir=Path.home())
-        self.addCleanup(clock_tmp.cleanup)
-        shim_dir = Path(clock_tmp.name)
-        shim = shim_dir / "date"
-        shim.write_text('#!/bin/sh\nif [ "$#" -eq 1 ] && [ "$1" = +%s ]; then\n'
-                        f"    printf '%s\\n' {future}\nelse\n"
-                        f'    exec {shlex.quote(real_date)} "$@"\nfi\n')
-        shim.chmod(0o755)
-        self.env["PATH"] = str(shim_dir) + os.pathsep + self.env["PATH"]
+        # Shrink retention to zero days instead of moving the clock: the CLI reads
+        # the time from the shell itself, so a `date` shim cannot move it. An archive
+        # ages from the later of its Id second and its mtime, so wait that second out.
+        archives = (self.home / "outbox/acked" / first, self.home / "inbox/reader/cur" / first)
+        newest = max(int(first.split(".")[0]), *(int(a.stat().st_mtime) for a in archives))
+        while int(time.time()) <= newest:
+            time.sleep(0.05)
+        config = self.home / "config"
+        config.write_text(config.read_text().replace("retain 30\n", "retain 0\n"))
+        self.assertIn("retain 0\n", config.read_text())
+        (self.home / "run/retention.stamp").unlink(missing_ok=True)
         self.run_cli("reconcile")
         self.assertFalse((self.home / "outbox/acked" / first).exists())
         self.assertFalse((self.home / "inbox/reader/cur" / first).exists())
