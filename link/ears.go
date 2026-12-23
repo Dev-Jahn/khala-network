@@ -522,6 +522,8 @@ func listenerReason(reason string) (string, bool) {
 		return "socket", true
 	case "Claude registry pid/socket mismatch", "Claude registry session id mismatch":
 		return "registry", true
+	case "Antigravity receives through hooks":
+		return "hooks", true
 	default:
 		return "", false
 	}
@@ -783,6 +785,8 @@ func (c *notifier) buildListenerIdentityBase(identity string, registrations []se
 		row.CCVersion = valueOrDash(selected.CCVersion)
 		if selected.Harness == "codex" {
 			row.CCVersion = "codex:" + row.CCVersion
+		} else if selected.Harness == "agy" {
+			row.CCVersion = "agy:" + row.CCVersion
 		}
 		switch {
 		case !selectedOwned:

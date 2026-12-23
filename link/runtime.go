@@ -428,7 +428,7 @@ func flagPassed(fs *flag.FlagSet, name string) bool {
 }
 
 func matchingRegistry(reg sessionRegistration, registries []claudeRegistry) (claudeRegistry, bool) {
-	if reg.Harness == "codex" {
+	if reg.Harness == "codex" || reg.Harness == "agy" {
 		return claudeRegistry{}, false
 	}
 	for _, candidate := range registries {
@@ -456,7 +456,7 @@ func matchingRegistry(reg sessionRegistration, registries []claudeRegistry) (cla
 // into the session by pid or socket. It also returns the other live pids. A
 // tie on startedAt has no winner.
 func newestSessionRegistry(reg sessionRegistration, registries []claudeRegistry) (claudeRegistry, []int, bool) {
-	if reg.Harness == "codex" || reg.ClaudeSessionID == "" {
+	if reg.Harness == "codex" || reg.Harness == "agy" || reg.ClaudeSessionID == "" {
 		return claudeRegistry{}, nil, false
 	}
 	var live []claudeRegistry
@@ -650,7 +650,7 @@ func runtimeRegister(args []string, publicBind bool) error {
 	if !validRegistrationKind(*kind) {
 		return fmt.Errorf("invalid registration kind %q", *kind)
 	}
-	if *harness != "" && *harness != "claude" && *harness != "codex" {
+	if *harness != "" && *harness != "claude" && *harness != "codex" && *harness != "agy" {
 		return fmt.Errorf("invalid harness %q", *harness)
 	}
 	root, err := runtimeRoot()
@@ -733,6 +733,19 @@ func runtimeRegister(args []string, publicBind bool) error {
 			*receiveOptIn = false
 			reg.ReceiveOptIn = false
 		}
+	}
+	if reg.Harness == "agy" {
+		if !flagPassed(fs, "socket") {
+			*socketPath = ""
+		}
+		if *socketPath != "" || reg.SocketPath != "" {
+			return errors.New("Antigravity registrations receive through hooks, not a Claude socket")
+		}
+		if flagPassed(fs, "receive-opt-in") && *receiveOptIn {
+			return errors.New("an Antigravity session receives through hooks; it cannot opt in to doorbells")
+		}
+		*receiveOptIn = false
+		reg.ReceiveOptIn = false
 	}
 	if home != "" {
 		if err := recordParent(home, *identity, *parent); err != nil {
@@ -1150,6 +1163,9 @@ func runtimeStatus(args []string) error {
 			if reg.ConduitVerified {
 				adapter = "codex-channel-v1"
 			}
+		} else if reg.Harness == "agy" {
+			version = "agy:" + version
+			adapter = "agy-hooks-v1"
 		}
 		lastAttempt, lastStatus, ack := "-", "-", "-"
 		if journal, ok := latestDeliveryJournal(root, identity, reg.InstanceID, bootID); ok {
@@ -1244,6 +1260,8 @@ func runtimeWatchReady(args []string) error {
 		if err != nil || info.Mode()&os.ModeSocket == 0 {
 			return errors.New("registration channel socket is unavailable")
 		}
+	} else if reg.Harness == "agy" {
+		return errors.New("Antigravity registrations receive through hooks")
 	} else {
 		if reg.SocketPath == "" {
 			return errors.New("registration is not notifier verified")

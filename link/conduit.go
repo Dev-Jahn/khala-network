@@ -757,6 +757,9 @@ func (c *notifier) logResumed(reg sessionRegistration, pid int, others []int) {
 // to be, not a fault. A Claude worker with a socket (a `claude -p` session)
 // still logs it.
 func loggedReason(reg sessionRegistration, reason string) string {
+	if reg.Harness == "agy" && (reason == "Antigravity receives through hooks" || reason == "non-interactive registration lacks opt-in") {
+		return ""
+	}
 	if reg.Kind == "worker" && reason == "non-interactive registration lacks opt-in" &&
 		(reg.Harness == "codex" || reg.SocketPath == "") {
 		return ""
@@ -818,6 +821,8 @@ func (c *notifier) verifyRegistration(reg sessionRegistration, registries []clau
 		} else if err := c.verifyChannelSocket(resolved); err != nil {
 			verified, reason = false, "Codex channel socket is invalid"
 		}
+	case resolved.Harness == "agy":
+		verified, reason = false, "Antigravity receives through hooks"
 	case resolved.SocketPath == "":
 		verified, reason = false, "socket is not bound"
 	default:
@@ -1277,6 +1282,9 @@ func (c *notifier) maybeNotify(identity string, lease identityLease, reg session
 			return
 		}
 		switch {
+		case reg.Harness == "agy":
+			journal.Via = "hooks"
+			deliveryErr = errors.New("Antigravity receives through hooks")
 		case reg.Harness != "codex":
 			journal.Via = "socket"
 			deliveryErr = writeNotification(reg.SocketPath, sessionToken(reg), frame)
